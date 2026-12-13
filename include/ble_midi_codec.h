@@ -142,6 +142,7 @@ typedef struct {
     int64_t relax_at_ms;    /* local time of the last offset change */
     int64_t last_ms;        /* local time of the last message */
     int64_t last_release_us;
+    int64_t last_sent_us;   /* local time the last message was sent (ble_midi_sync_sent_us) */
     uint32_t late;          /* arrived later than budget allows (passed at once) */
 } ble_midi_sync_t;
 
@@ -151,6 +152,14 @@ void ble_midi_sync_reset(ble_midi_sync_t *s);
  * arrived at `now_us`. budget_us <= 0: no correction (now_us). */
 int64_t ble_midi_sync_release(ble_midi_sync_t *s, uint16_t ts,
                               int64_t now_us, int32_t budget_us);
+
+/* After ble_midi_sync_release: when the sender sent that message, on the
+ * local clock (sender time + offset, without the budget). Never after its
+ * arrival, never before the one before it. For a reader that wants the
+ * messages at once with the time they were played (picoruby-midibase's
+ * midi_read_timestamp_us) rather than spaced out. With budget_us <= 0 the
+ * arrival time. */
+static inline int64_t ble_midi_sync_sent_us(const ble_midi_sync_t *s) { return s->last_sent_us; }
 
 /* Budget for a connection interval (1.25 ms units): the interval plus a
  * margin, within [BLE_MIDI_SYNC_BUDGET_MIN_US, BLE_MIDI_SYNC_BUDGET_MAX_US] */
