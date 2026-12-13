@@ -83,6 +83,17 @@ spaces received messages as the sender did, and the service and
 characteristic UUIDs. Shared by picoruby-ble_midi_device and
 picoruby-ble_midi_host.
 
+## Timed packet ring (`include/midi_timed_ring.h`, `ports/esp32/`)
+
+For a transport whose input arrives in bursts (BLE-MIDI, per connection
+event): packets go in with the time they may be read (and the time they were
+sent), the ring calls the wake function given to `midi_timed_ring_new` when
+they come due -- the transport reports `MIDI_TRANSPORT_EV_DATA_READY` there --
+and `midi_timed_ring_read` hands out what is due.
+`midi_timed_ring_pop_now` takes the oldest at once with its sent time
+instead, for a reader that wants it so (picoruby-midibase). ESP32 only: it
+uses esp_timer, and puts its buffers in PSRAM when there is some.
+
 ## Build
 
 ```ruby
@@ -92,7 +103,8 @@ conf.gem github: 'kirikak2/picoruby-midi_transport'
 A gem that uses it declares `spec.add_dependency 'picoruby-midi_transport'`,
 which puts `include/` on its include path. Code built outside the mruby
 build (an ESP-IDF component compiling a gem's `ports/`) adds `include/`
-itself.
+itself. A user of the timed ring also compiles
+`ports/esp32/midi_timed_ring.c` there.
 
 ## Tests
 
