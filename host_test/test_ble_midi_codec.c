@@ -359,6 +359,8 @@ static void test_sync_dejitter(void)
         if (i == 0) first = rel;
         EXPECT_EQ(rel, first + (int64_t)i * 10000);
         if (rel < now || rel > now + budget) EXPECT_EQ(rel, now);
+        /* sent: the sender's time on the local clock, at the smallest delay */
+        EXPECT_EQ(ble_midi_sync_sent_us(&s), (sent_ms + 50) * 1000);
     }
     EXPECT_EQ(s.late, 0);
     EXPECT_EQ(s.sender_ms, 8000 + 39 * 10);
@@ -375,6 +377,7 @@ static void test_sync_offset_drops(void)
     EXPECT_EQ(r2, 150000);      /* would be 140 ms: kept in order */
     int64_t r3 = ble_midi_sync_release(&s, 140, (140 + 20) * 1000, 20000);
     EXPECT_EQ(r3, 180000);
+    EXPECT_EQ(ble_midi_sync_sent_us(&s), 160000);           /* 140 + the 20 ms delay */
 }
 
 /* Later than the budget allows: passed on at once, counted */
@@ -438,6 +441,7 @@ static void test_sync_off_and_budget(void)
     ble_midi_sync_t s;
     ble_midi_sync_reset(&s);
     EXPECT_EQ(ble_midi_sync_release(&s, 123, 777777, 0), 777777);
+    EXPECT_EQ(ble_midi_sync_sent_us(&s), 777777);           /* no correction: the arrival */
     EXPECT_EQ(ble_midi_sync_auto_budget(6), 11500);       /* 7.5 ms + 4 */
     EXPECT_EQ(ble_midi_sync_auto_budget(0), 10000);       /* unknown: the minimum */
     EXPECT_EQ(ble_midi_sync_auto_budget(12), 19000);      /* 15 ms + 4 */

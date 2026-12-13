@@ -343,7 +343,10 @@ int32_t ble_midi_sync_auto_budget(uint16_t interval_1250us)
 int64_t ble_midi_sync_release(ble_midi_sync_t *s, uint16_t ts,
                               int64_t now_us, int32_t budget_us)
 {
-    if (budget_us <= 0) return now_us;
+    if (budget_us <= 0) {
+        s->last_sent_us = now_us;
+        return now_us;
+    }
     int64_t now_ms = now_us / 1000;
     ts &= BLE_MIDI_TS_MASK;
 
@@ -383,5 +386,10 @@ int64_t ble_midi_sync_release(ble_midi_sync_t *s, uint16_t ts,
     if (rel > now_us + budget_us) rel = now_us + budget_us;
     if (rel < s->last_release_us) rel = s->last_release_us;
     s->last_release_us = rel;
+
+    int64_t sent = s->sender_ms * 1000 + s->offset_us;
+    if (sent > now_us) sent = now_us;
+    if (sent < s->last_sent_us) sent = s->last_sent_us;
+    s->last_sent_us = sent;
     return rel;
 }
