@@ -1,0 +1,3 @@
+host_test/test_midi_transport
+host_test/test_midi_packet
+host_test/test_ble_midi_codec
