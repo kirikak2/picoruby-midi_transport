@@ -55,6 +55,12 @@ typedef struct midi_transport_ops {
 
     /* Stable category identifier; one of MIDI_TRANSPORT_ID_*. */
     uint8_t transport_id;
+
+    /* Someone wants to read this transport's input (a route, filter or
+     * watch starts from it): start receiving if it has to be started, as a
+     * UART's own receive task does. 0 on success. NULL if it always
+     * receives. */
+    int  (*start_input)(void *ctx);
 } midi_transport_ops_t;
 
 typedef struct midi_transport {
@@ -71,38 +77,25 @@ typedef struct midi_transport {
  * protocol layer never includes its headers.
  *
  * One bit of the midi_tmask_t mask per transport, so at most
- * MIDI_TRANSPORT_REGISTRY_SIZE transports. The low bits are reserved for
- * the original built-ins and keep their historical values
- * (MIDI_TRANSPORT_BIT_*), so masks that scripts or the UI hard-coded keep
- * working. Everything else gets a bit from MIDI_TRANSPORT_FIRST_DYNAMIC_BIT
- * upwards.
+ * MIDI_TRANSPORT_REGISTRY_SIZE transports. Every transport gets the next
+ * free bit when it registers: no bit is reserved, so a bit says nothing
+ * about which transport holds it, and may differ from one start to the
+ * next. Ask the transport for its bit (its gem's *_transport_bit() or
+ * transport_id in Ruby); keep names, not bits, across starts.
  *
  * The table is written once at start-up and only read afterwards; entries
  * are never freed while a scheduled note may still reference their bit.
  */
 #define MIDI_TRANSPORT_REGISTRY_SIZE      16
-#define MIDI_TRANSPORT_FIRST_DYNAMIC_BIT  0x08
-
-/* The reserved bits: each of these transports registers itself here with
- * MIDI_transport_register_at() (picoruby-midi's midi.h calls them
- * MIDI_TRANSPORT_USB / _SAM2695 / _USB_DEVICE). */
-#define MIDI_TRANSPORT_BIT_USB_HOST    0x01   /* picoruby-usb_midi_host, its first device */
-#define MIDI_TRANSPORT_BIT_UART        0x02   /* picoruby-uart_midi */
-#define MIDI_TRANSPORT_BIT_USB_DEVICE  0x04   /* picoruby-usb_midi_device */
 
 /* A set of transports, one bit each (a single bit names one). Widen it
  * together with MIDI_TRANSPORT_REGISTRY_SIZE. */
 typedef uint16_t midi_tmask_t;
 #define MIDI_TMASK_ALL ((midi_tmask_t)0xFFFFu)
 
-/* Register `t` under a fixed bit (one of the reserved built-in bits).
- * Returns 0 on success, -1 if `bit` is not a single bit or is taken by a
- * different transport. Registering the same transport twice is a no-op. */
-int MIDI_transport_register_at(midi_tmask_t bit, const midi_transport_t *t);
-
-/* Register `t` under the next free dynamic bit and return that bit, or 0
- * when the table is full. Registering the same transport again returns
- * the bit it already has. */
+/* Register `t` under the next free bit and return that bit, or 0 when the
+ * table is full. Registering the same transport again returns the bit it
+ * already has. */
 midi_tmask_t MIDI_transport_register(const midi_transport_t *t);
 
 /* Remove whatever is registered under `bit`. */
@@ -128,10 +121,12 @@ void MIDI_transport_send(midi_tmask_t mask, uint8_t cable, uint8_t cin,
 #define MIDI_TRANSPORT_F_PACKET_SOURCE  0x01
 /* Measure the tempo of a MIDI clock it receives (external BPM). */
 #define MIDI_TRANSPORT_F_TRACK_CLOCK    0x02
+/* Read it for its input like a packet source, but its read_bytes() hands
+ * out the MIDI byte stream itself (a UART), which the reader parses. */
+#define MIDI_TRANSPORT_F_BYTE_SOURCE    0x04
 
-/* MIDI_transport_register / _register_at with flags */
+/* MIDI_transport_register with flags */
 midi_tmask_t MIDI_transport_register_with(const midi_transport_t *t, uint8_t flags);
-int MIDI_transport_register_at_with(midi_tmask_t bit, const midi_transport_t *t, uint8_t flags);
 
 /* The flags `bit` was registered with (0 when nothing is there) */
 uint8_t MIDI_transport_flags(midi_tmask_t bit);

@@ -22,8 +22,13 @@ Everything is plain C with no OS behind it.
 ## Registry (`include/midi_transport.h`)
 
 A transport is a `midi_transport_t`: an op-table (`send_packet`,
-`read_bytes`, `bytes_available`, `is_connected`, `transport_id`) and a
-context. Each gets one bit of a 16-bit `midi_tmask_t`:
+`read_bytes`, `bytes_available`, `is_connected`, `transport_id`, and an
+optional `start_input` for one that must be told to receive) and a context.
+Each gets one bit of a 16-bit `midi_tmask_t`: the lowest free one when it
+registers. No bit is reserved, so a bit says nothing about which transport
+holds it and may differ from one start to the next -- a transport tells its
+own (its gem's `*_transport_bit()`, `transport_id` in Ruby), and what is kept
+across starts goes by names, not bits.
 
 ```c
 static const midi_transport_t my_transport = { &my_ops, NULL };
@@ -32,11 +37,8 @@ midi_tmask_t bit = MIDI_transport_register_with(&my_transport,
                                                 MIDI_TRANSPORT_F_PACKET_SOURCE);
 ```
 
-- `MIDI_transport_register` / `_register_with(t, flags)`: the next free bit
-  from `MIDI_TRANSPORT_FIRST_DYNAMIC_BIT` (0x08) up, or 0 when full
-- `MIDI_transport_register_at` / `_register_at_with(bit, t, flags)`: one of
-  the reserved bits, `MIDI_TRANSPORT_BIT_USB_HOST` (0x01),
-  `MIDI_TRANSPORT_BIT_UART` (0x02), `MIDI_TRANSPORT_BIT_USB_DEVICE` (0x04)
+- `MIDI_transport_register` / `_register_with(t, flags)`: the lowest free
+  bit, or 0 when full; the same transport again gets the bit it has
 - `MIDI_transport_get` / `_flags` / `_with_flags` / `_unregister`
 - `MIDI_transport_send(mask, cable, cin, b1, b2, b3)`: one USB-MIDI packet to
   every transport in `mask`
@@ -46,7 +48,12 @@ Flags say what a transport asks of whoever reads it:
 | Flag | Meaning |
 |---|---|
 | `MIDI_TRANSPORT_F_PACKET_SOURCE` | read it for its input; `read_bytes()` hands out whole 4-byte packets |
+| `MIDI_TRANSPORT_F_BYTE_SOURCE` | read it for its input; `read_bytes()` hands out the MIDI byte stream (a UART), which the reader parses |
 | `MIDI_TRANSPORT_F_TRACK_CLOCK` | measure the tempo of a MIDI clock it receives |
+
+A reader calls `start_input` (when the transport has one) before it starts
+reading, as when a route first starts from it: a UART starts its receive
+task there.
 
 ## Events
 

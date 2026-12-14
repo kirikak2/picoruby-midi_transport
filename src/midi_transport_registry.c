@@ -48,30 +48,12 @@ void MIDI_transport_set_listener(midi_transport_listener_t fn, void *arg)
     }
 }
 
-int MIDI_transport_register_at_with(midi_tmask_t bit, const midi_transport_t *t, uint8_t flags)
-{
-    int i = bit_index(bit);
-    if (i < 0 || t == NULL) return -1;
-    if (g_registry[i] == t) return 0;
-    if (g_registry[i] != NULL) return -1;
-    g_flags[i] = flags;
-    g_registry[i] = t;
-    MIDI_transport_notify(bit, MIDI_TRANSPORT_EV_REGISTERED);
-    return 0;
-}
-
-int MIDI_transport_register_at(midi_tmask_t bit, const midi_transport_t *t)
-{
-    return MIDI_transport_register_at_with(bit, t, 0);
-}
-
 midi_tmask_t MIDI_transport_register_with(const midi_transport_t *t, uint8_t flags)
 {
     if (t == NULL) return 0;
     int i = find(t);
     if (i >= 0) return (midi_tmask_t)(1u << i);
-    for (i = bit_index(MIDI_TRANSPORT_FIRST_DYNAMIC_BIT);
-         i < MIDI_TRANSPORT_REGISTRY_SIZE; i++) {
+    for (i = 0; i < MIDI_TRANSPORT_REGISTRY_SIZE; i++) {
         if (g_registry[i] == NULL) {
             midi_tmask_t bit = (midi_tmask_t)(1u << i);
             g_flags[i] = flags;
