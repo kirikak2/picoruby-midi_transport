@@ -24,7 +24,7 @@ static const midi_transport_ops_t ops_a = { .send_packet = send_a, .is_connected
 static const midi_transport_ops_t ops_b = { .send_packet = send_b, .is_connected = conn };
 static const midi_transport_t ta = { &ops_a, NULL }, tb = { &ops_b, NULL }, tc = { &ops_b, (void *)1 };
 
-#define LOG_MAX 32
+#define LOG_MAX 64
 static struct { midi_tmask_t bit; midi_transport_event_t ev; } g_log[LOG_MAX];
 static int g_nlog;
 static void listener(midi_tmask_t bit, midi_transport_event_t ev, void *arg)
@@ -36,31 +36,29 @@ static void listener(midi_tmask_t bit, midi_transport_event_t ev, void *arg)
 int main(void)
 {
     /* Before a listener: registering and reporting work, nobody hears */
-    CHECK(MIDI_transport_register_at_with(MIDI_TRANSPORT_BIT_USB_HOST, &ta, MIDI_TRANSPORT_F_PACKET_SOURCE) == 0);
-    CHECK(MIDI_transport_register_at(MIDI_TRANSPORT_BIT_USB_HOST, &ta) == 0);     /* the same again: no-op */
-    CHECK(MIDI_transport_register_at(MIDI_TRANSPORT_BIT_USB_HOST, &tb) == -1);    /* taken */
-    CHECK(MIDI_transport_register_at(0x03, &tb) == -1);                           /* not one bit */
-    MIDI_transport_notify(MIDI_TRANSPORT_BIT_USB_HOST, MIDI_TRANSPORT_EV_CONNECTED);
-    CHECK(MIDI_transport_flags(MIDI_TRANSPORT_BIT_USB_HOST) == MIDI_TRANSPORT_F_PACKET_SOURCE);
+    midi_tmask_t a = MIDI_transport_register_with(&ta, MIDI_TRANSPORT_F_PACKET_SOURCE);
+    CHECK(a == 0x01);                                                             /* no bit is reserved */
+    CHECK(MIDI_transport_register(&ta) == a);                                     /* the same again: its bit */
+    MIDI_transport_notify(a, MIDI_TRANSPORT_EV_CONNECTED);
+    CHECK(MIDI_transport_flags(a) == MIDI_TRANSPORT_F_PACKET_SOURCE);
 
     /* A listener hears what is registered already */
     MIDI_transport_set_listener(listener, &g_nlog);
     CHECK(g_nlog == 1);
-    CHECK(g_log[0].bit == MIDI_TRANSPORT_BIT_USB_HOST && g_log[0].ev == MIDI_TRANSPORT_EV_REGISTERED);
+    CHECK(g_log[0].bit == a && g_log[0].ev == MIDI_TRANSPORT_EV_REGISTERED);
 
-    /* Dynamic bits, with flags */
-    midi_tmask_t b = MIDI_transport_register_with(&tb, MIDI_TRANSPORT_F_PACKET_SOURCE | MIDI_TRANSPORT_F_TRACK_CLOCK);
-    CHECK(b == MIDI_TRANSPORT_FIRST_DYNAMIC_BIT);
-    CHECK(MIDI_transport_register(&tb) == b);                                     /* again: same bit */
+    /* The next free bits, with flags */
+    midi_tmask_t b = MIDI_transport_register_with(&tb, MIDI_TRANSPORT_F_BYTE_SOURCE | MIDI_TRANSPORT_F_TRACK_CLOCK);
+    CHECK(b == 0x02);
     midi_tmask_t c = MIDI_transport_register(&tc);
-    CHECK(c == (midi_tmask_t)(MIDI_TRANSPORT_FIRST_DYNAMIC_BIT << 1));
+    CHECK(c == 0x04);
     CHECK(g_nlog == 3);
     CHECK(g_log[1].bit == b && g_log[1].ev == MIDI_TRANSPORT_EV_REGISTERED);
     CHECK(g_log[2].bit == c && g_log[2].ev == MIDI_TRANSPORT_EV_REGISTERED);
     CHECK(MIDI_transport_flags(c) == 0);
-    CHECK(MIDI_transport_with_flags(MIDI_TRANSPORT_F_PACKET_SOURCE) == (MIDI_TRANSPORT_BIT_USB_HOST | b));
-    CHECK(MIDI_transport_with_flags(MIDI_TRANSPORT_F_PACKET_SOURCE | MIDI_TRANSPORT_F_TRACK_CLOCK) == b);
-    CHECK(MIDI_transport_with_flags(0) == (MIDI_TRANSPORT_BIT_USB_HOST | b | c));
+    CHECK(MIDI_transport_with_flags(MIDI_TRANSPORT_F_PACKET_SOURCE) == a);
+    CHECK(MIDI_transport_with_flags(MIDI_TRANSPORT_F_BYTE_SOURCE | MIDI_TRANSPORT_F_TRACK_CLOCK) == b);
+    CHECK(MIDI_transport_with_flags(0) == (a | b | c));
 
     /* Events */
     MIDI_transport_notify(b, MIDI_TRANSPORT_EV_CONNECTED);
@@ -71,20 +69,33 @@ int main(void)
     CHECK(g_log[4].bit == b && g_log[4].ev == MIDI_TRANSPORT_EV_DATA_READY);
 
     /* Send */
-    MIDI_transport_send(MIDI_TRANSPORT_BIT_USB_HOST | b | c | 0x4000, 0, 9, 0x90, 60, 100);
+    MIDI_transport_send(a | b | c | 0x4000, 0, 9, 0x90, 60, 100);
     CHECK(sent_a == 1 && sent_b == 2);
 
-    /* Unregister */
-    MIDI_transport_unregister(c);
-    CHECK(MIDI_transport_get(c) == NULL && MIDI_transport_flags(c) == 0);
-    CHECK(g_nlog == 6 && g_log[5].bit == c && g_log[5].ev == MIDI_TRANSPORT_EV_UNREGISTERED);
-    MIDI_transport_unregister(c);                                                 /* nothing there: silent */
+    /* Unregister: the bit is free for the next one */
+    MIDI_transport_unregister(b);
+    CHECK(MIDI_transport_get(b) == NULL && MIDI_transport_flags(b) == 0);
+    CHECK(g_nlog == 6 && g_log[5].bit == b && g_log[5].ev == MIDI_TRANSPORT_EV_UNREGISTERED);
+    MIDI_transport_unregister(b);                                                 /* nothing there: silent */
     CHECK(g_nlog == 6);
+    CHECK(MIDI_transport_register(&tb) == b);                                     /* the lowest free bit */
+    CHECK(g_nlog == 7);
+
+    /* Full: 16 bits, then 0 */
+    static midi_transport_t more[16];
+    int got = 0;
+    for (int i = 0; i < 16; i++) {
+        more[i].ops = &ops_a;
+        more[i].ctx = (void *)(intptr_t)(100 + i);
+        if (MIDI_transport_register(&more[i]) != 0) got++;
+    }
+    CHECK(got == MIDI_TRANSPORT_REGISTRY_SIZE - 3);
 
     /* Without the listener nothing is heard */
+    int before = g_nlog;
     MIDI_transport_set_listener(NULL, NULL);
-    MIDI_transport_notify(b, MIDI_TRANSPORT_EV_DISCONNECTED);
-    CHECK(g_nlog == 6);
+    MIDI_transport_notify(a, MIDI_TRANSPORT_EV_DISCONNECTED);
+    CHECK(g_nlog == before);
 
     if (g_fail) { printf("%d failed\n", g_fail); return 1; }
     printf("all transport registry tests passed\n");
