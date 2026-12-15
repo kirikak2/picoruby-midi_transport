@@ -95,6 +95,75 @@ int main(void)
 
     CHECK(midi_packet_length(0x9) == 3 && midi_packet_length(0xF) == 1 && midi_packet_length(0x1) == 0);
 
+    /* SysEx packets */
+    CHECK(midi_packet_is_sysex(0x4, 0xF0) && midi_packet_is_sysex(0x4, 0x01));
+    CHECK(midi_packet_is_sysex(0x6, 0x01) && midi_packet_is_sysex(0x7, 0x01));
+    CHECK(midi_packet_is_sysex(0x5, 0xF7) && !midi_packet_is_sysex(0x5, 0xF6));
+    CHECK(!midi_packet_is_sysex(0x9, 0x90) && !midi_packet_is_sysex(0xF, 0xF8));
+
+    /* Byte stream -> packets */
+    {
+        static const uint8_t stream[] = {
+            0x90, 60, 100, 62, 0,          /* note on, then running status */
+            0xF0, 1, 2, 0xF8, 3, 4, 0xF7,  /* SysEx with a clock inside */
+            0x05,                          /* data with no status: dropped */
+            0xC1, 7,                       /* program change */
+            0xF2, 0x10, 0x20,              /* song position */
+            0xF3, 2,                       /* song select */
+            0xF6,                          /* tune request */
+            0xF0, 0xF7,                    /* empty SysEx */
+            0xF0, 9, 0xB0, 7, 100,         /* SysEx cut short by a CC */
+            0xF7,                          /* stray F7 */
+            0xF0, 1, 2, 3, 0xF7,           /* SysEx ending with 1 byte */
+            0xFE, 0xF9,                    /* active sensing, undefined */
+        };
+        static const uint8_t want[][4] = {
+            { 0x9, 0x90, 60, 100 }, { 0x9, 0x90, 62, 0 },
+            { 0x4, 0xF0, 1, 2 }, { 0xF, 0xF8, 0, 0 }, { 0x7, 3, 4, 0xF7 },
+            { 0xC, 0xC1, 7, 0 },
+            { 0x3, 0xF2, 0x10, 0x20 },
+            { 0x2, 0xF3, 2, 0 },
+            { 0x5, 0xF6, 0, 0 },
+            { 0x6, 0xF0, 0xF7, 0 },
+            { 0x7, 0xF0, 9, 0xF7 }, { 0xB, 0xB0, 7, 100 },
+            { 0x4, 0xF0, 1, 2 }, { 0x6, 3, 0xF7, 0 },
+            { 0xF, 0xFE, 0, 0 },
+        };
+        const int nwant = (int)(sizeof(want) / sizeof(want[0]));
+        midi_packet_parser_t p;
+        midi_packet_parser_reset(&p);
+        uint8_t got[64][4];
+        int n = 0;
+        for (size_t i = 0; i < sizeof(stream); i++) {
+            uint8_t out[2][4];
+            int k = midi_packet_parse_byte(&p, stream[i], out);
+            for (int j = 0; j < k && n < 64; j++) memcpy(got[n++], out[j], 4);
+        }
+        CHECK(n == nwant);
+        for (int i = 0; i < n && i < nwant; i++) {
+            if (memcmp(got[i], want[i], 4) != 0) {
+                printf("FAIL parse packet %d: %02X %02X %02X %02X\n", i,
+                       got[i][0], got[i][1], got[i][2], got[i][3]);
+                g_fail++;
+            }
+        }
+
+        /* A long SysEx goes out as it comes, three bytes a packet */
+        midi_packet_parser_reset(&p);
+        int packets = 0, ends = 0, bytes = 0;
+        uint8_t out[2][4];
+        packets += midi_packet_parse_byte(&p, 0xF0, out);
+        for (int i = 0; i < 1000; i++) {
+            int k = midi_packet_parse_byte(&p, (uint8_t)(i & 0x7F), out);
+            packets += k;
+            if (k) bytes += 3;
+        }
+        int k = midi_packet_parse_byte(&p, 0xF7, out);
+        packets += k;
+        if (k == 1 && out[0][0] >= 0x5 && out[0][0] <= 0x7) { ends++; bytes += out[0][0] - 0x4; }
+        CHECK(ends == 1 && bytes == 1002 && packets == 334);
+    }
+
     if (g_fail) { printf("%d failed\n", g_fail); return 1; }
     printf("all packet tests passed\n");
     return 0;

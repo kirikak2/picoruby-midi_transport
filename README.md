@@ -82,6 +82,11 @@ byte-stream layer (picoruby-midibase's `getevent` / `putevent`):
 - `midi_packet_reader_next(reader, read, arg)`: packets back to the MIDI
   bytes they carry, one at a time
 - `midi_packet_length(cin)`
+- `midi_packet_is_sysex(cin, b1)`: whether a packet is part of a SysEx
+  (CIN 4 / 6 / 7, and 5 when it carries the F7)
+- `midi_packet_parse_byte(parser, byte, out)`: a MIDI byte stream (a UART)
+  into packets as they become whole -- running status, System Common,
+  realtime wherever it falls, and SysEx three bytes a packet as it arrives
 
 ## BLE-MIDI codec (`include/ble_midi_codec.h`)
 
